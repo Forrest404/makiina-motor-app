@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motor dashboard</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --mute:#6b6b6b; --line:#e3e3e3; --card:#fafafa; --acc:#111;
+          --c1:#2f6fd6; --c2:#c0392b; --c3:#2e8b57; --c4:#d68a00; --warn:#b26b00; --bad:#c00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#eee; --mute:#9a9a9a; --line:#2c2c2c; --card:#171717; --acc:#eee;
+          --c1:#6fa2ff; --c2:#ff7a6b; --c3:#5cc98d; --c4:#f0b443; --warn:#f0b443; --bad:#ff6b6b; } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.45 -apple-system,system-ui,sans-serif; margin:0; padding:24px 16px 48px; }
+  main { max-width:1180px; margin:0 auto; }
+  header { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 16px; margin-bottom:16px; }
+  h1 { font-size:19px; font-weight:600; margin:0; }
+  h2 { font-size:13px; font-weight:600; color:var(--mute); margin:0 0 8px; text-transform:none; }
+  .sub { color:var(--mute); font-size:13px; }
+  .pill { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:1px 10px; font-size:13px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--mute); margin-right:6px; vertical-align:1px; }
+  .dot.ok { background:var(--c3); } .dot.bad { background:var(--bad); }
+  #conn { border:1px solid var(--bad); border-radius:6px; padding:10px 12px; margin-bottom:16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  #conn[hidden] { display:none; }
+  #conn span { flex:1; min-width:200px; }
+  #conn button { font:inherit; padding:6px 14px; border:1px solid var(--fg); background:none; color:var(--fg); border-radius:6px; cursor:pointer; }
+  #alert { display:none; border:1px solid var(--bad); color:var(--bad); border-radius:6px; padding:8px 12px; margin-bottom:16px; }
+  #alert.warn { border-color:var(--warn); color:var(--warn); }
+  .tiles { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; margin-bottom:16px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; min-width:0; }
+  .tile b { display:block; font-size:12px; font-weight:400; color:var(--mute); }
+  .tile .v { font-size:24px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .tile .u { font-size:13px; color:var(--mute); margin-left:3px; }
+  .tile small { display:block; color:var(--mute); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile.warn .v { color:var(--warn); } .tile.bad .v { color:var(--bad); }
+  .charts { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; margin-bottom:16px; }
+  .chart { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px 6px; min-width:0; }
+  .chart .head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .chart .head span { font-size:12px; color:var(--mute); font-variant-numeric:tabular-nums; }
+  canvas { width:100%; height:150px; display:block; }
+  .key { font-size:12px; color:var(--mute); }
+  .key i { display:inline-block; width:10px; height:2px; vertical-align:3px; margin:0 4px 0 10px; }
+  .panels { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; min-width:0; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:3px 0; border-bottom:1px solid var(--line); vertical-align:top; }
+  td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+  tr:last-child td { border-bottom:0; }
+  .bar { height:6px; background:var(--line); border-radius:3px; margin:6px 0; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:var(--acc); }
+  select { font:inherit; font-size:13px; background:none; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:1px 6px; }
+  a { color:inherit; }
+  @media (max-width:900px) { .tiles { grid-template-columns:repeat(2, minmax(0,1fr)); } .charts, .panels { grid-template-columns:1fr; } }
+</style></head><body><main>
+
+<header>
+  <h1>Motor dashboard</h1>
+  <span class="pill"><span class="dot" id="link"></span><span id="linktxt">connecting</span></span>
+  <span class="pill" id="mode">–</span>
+  <span class="sub" id="ident"></span>
+  <span class="sub" style="margin-left:auto">window
+    <select id="win"><option value="60">1 min</option><option value="300" selected>5 min</option><option value="600">10 min</option></select>
+    · <a href="/" target="_blank">controls</a> · <a href="/recordings" target="_blank">recordings</a></span>
+</header>
+
+<div id="conn" hidden><span id="conntxt">The motor is not connected.</span><button id="connect">Connect motor</button></div>
+<div id="alert"></div>
+
+<section class="tiles">
+  <div class="tile"><b>position (output)</b><span class="v" id="t_pos">–</span><span class="u">°</span><small id="t_pos_s">setpoint –</small></div>
+  <div class="tile"><b>tracking error</b><span class="v" id="t_err">–</span><span class="u">°</span><small>command minus shaft</small></div>
+  <div class="tile"><b>speed (output)</b><span class="v" id="t_vel">–</span><span class="u">°/s</span><small id="t_vel_s">cap –</small></div>
+  <div class="tile" id="tile_cur"><b>motor current</b><span class="v" id="t_cur">–</span><span class="u">A</span><small id="t_cur_s">limit –</small></div>
+  <div class="tile" id="tile_temp"><b>temperature (drive board)</b><span class="v" id="t_temp">–</span><span class="u">°C</span><small id="t_temp_s">tests stop at –</small></div>
+  <div class="tile" id="tile_guard"><b>thermal guard</b><span class="v" id="t_guard" style="font-size:20px">–</span><small id="t_guard_s">trip at –</small></div>
+  <div class="tile"><b>link</b><span class="v" id="t_hz">–</span><span class="u">reads/s</span><small id="t_hz_s">–</small></div>
+  <div class="tile"><b>session</b><span class="v" id="t_up" style="font-size:20px">–</span><small id="t_up_s">–</small></div>
+</section>
+
+<section class="charts">
+  <div class="chart"><div class="head"><h2>Position</h2><span id="r_pos"></span></div><canvas id="c_pos"></canvas>
+    <div class="key"><i style="background:var(--c1)"></i>shaft<i style="background:var(--mute)"></i>setpoint</div></div>
+  <div class="chart"><div class="head"><h2>Speed</h2><span id="r_vel"></span></div><canvas id="c_vel"></canvas>
+    <div class="key"><i style="background:var(--c3)"></i>output speed (°/s)</div></div>
+  <div class="chart"><div class="head"><h2>Motor current</h2><span id="r_cur"></span></div><canvas id="c_cur"></canvas>
+    <div class="key"><i style="background:var(--c2)"></i>current (A)<i style="background:var(--bad);opacity:.5"></i>limit</div></div>
+  <div class="chart"><div class="head"><h2>Temperature</h2><span id="r_temp"></span></div><canvas id="c_temp"></canvas>
+    <div class="key"><i style="background:var(--c4)"></i>drive board (°C)<i style="background:var(--bad);opacity:.5"></i>test stop</div></div>
+</section>
+
+<section class="panels">
+  <div class="panel"><h2>Session peaks</h2><table id="p_peaks"></table></div>
+  <div class="panel"><h2>Drive settings (read from the board)</h2><table id="p_drive"></table></div>
+  <div class="panel"><h2>Stress tests</h2><div id="p_test">–</div></div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const deg = r => r * 180 / Math.PI;
+const fmt = (x, d = 1) => (x == null || isNaN(x)) ? '–' : Number(x).toFixed(d);
+const dur = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? h + 'h ' : '') + (m || h ? m + 'm ' : '') + x + 's'; };
+let H = [];              // [t, pos, sp, vel, cur, temp] in output degrees
+let ws = null, D = null, S = null, limits = {test_temp_c: 80, guard_c: 85}, lastState = 0, hello = null, lastDraw = 0;
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws?dash=1`);
+  ws.onopen = () => setLink(true, 'live');
+  ws.onclose = () => { setLink(false, 'app not running' + stale()); setTimeout(connect, 1500); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.hello) { hello = m; $('ident').textContent = `board 0x${m.board.toString(16)} · 1:${m.ratio}`; }
+    if (m.history) { H = m.history.map(r => r.slice()); }
+    if (m.last) {          // no motor right now: everything it last showed stays on the page
+      const q = m.last;
+      if (q.hello) $('ident').textContent = `board 0x${q.hello.board.toString(16)} · 1:${q.hello.ratio}`;
+      if (q.settings) { S = q.settings; drawDrive(); }
+      if (q.dash) { D = q.dash; drawDash(); }
+      if (q.state) drawTiles(q.state);
+      if (q.tests) drawTests(q.tests);
+    }
+    if (m.limits) limits = m.limits;
+    if (m.settings) { S = m.settings; drawDrive(); }
+    if (m.dash) { D = m.dash; drawDash(); }
+    if (m.state) {
+      lastState = Date.now();
+      const s = m.state, last = H[H.length - 1];
+      const row = [s.t, deg(s.pos), deg(s.cmd), deg(s.vel), s.cur, s.temp];
+      if (!last || s.t - last[0] >= 0.2) H.push(row);
+      if (H.length > 4000) H = H.slice(-3000);
+      drawTiles(s);
+    }
+    if (m.tests) drawTests(m.tests);
+    if (m.reload) { location.reload(); return; }
+    if (m.link) {
+      const L = m.link;
+      $('conn').hidden = L.connected && !L.busy;
+      $('conntxt').textContent = L.busy ? 'Connecting to the motor…' : (L.lost ? 'The motor stopped answering. ' : 'The motor is not connected. ') + (L.busy ? '' : L.status);
+      $('connect').disabled = L.busy;
+      $('connect').textContent = L.lost ? 'Reconnect motor' : 'Connect motor';
+      if (!L.connected) { setLink(false, (L.lost ? 'motor not answering' : 'no motor') + stale()); $('mode').textContent = 'not connected'; }
+    }
+    if (m.msg && m.bad) setLink(false, m.msg);
+  };
+}
+function stale() { return H.length ? ` · showing the data up to ${new Date(H[H.length - 1][0] * 1000).toLocaleTimeString()}` : ''; }
+function setLink(ok, txt) { $('link').className = 'dot ' + (ok ? 'ok' : 'bad'); $('linktxt').textContent = txt; }
+
+function drawTiles(s) {
+  const p = deg(s.pos), c = deg(s.cmd), err = c - p;
+  $('t_pos').textContent = fmt(p, 1); $('t_pos_s').textContent = `setpoint ${fmt(c, 1)}°`;
+  $('t_err').textContent = fmt(err, 2);
+  $('t_vel').textContent = fmt(deg(s.vel), 1);
+  $('t_cur').textContent = fmt(s.cur, 2);
+  $('t_temp').textContent = s.temp == null ? 'n/a' : fmt(s.temp, 1);
+  const lim = D ? D.max_current : null;
+  $('t_cur_s').textContent = lim ? `limit ${fmt(lim, 1)} A · ${fmt(100 * Math.abs(s.cur) / lim, 0)}%` : 'limit –';
+  $('tile_cur').className = 'tile' + (lim && Math.abs(s.cur) > 0.95 * lim ? ' bad' : lim && Math.abs(s.cur) > 0.75 * lim ? ' warn' : '');
+  const tt = limits.test_temp_c;
+  $('t_temp_s').textContent = `tests stop at ${fmt(tt, 0)} °C`;
+  $('tile_temp').className = 'tile' + (s.temp != null && s.temp >= tt ? ' bad' : s.temp != null && s.temp >= tt - 5 ? ' warn' : '');
+  alerts(s);
+}
+
+function drawDash() {
+  $('mode').textContent = D.test_owned ? 'test running' : D.mode;
+  $('t_vel_s').textContent = `cap ${D.speed_cap_deg}°/s · smoothness ${D.smooth}`;
+  const g = D.guard;
+  $('t_guard').textContent = g ? g.state : 'n/a';
+  $('t_guard_s').textContent = g ? `trip at ${fmt(g.limit_c, 0)} °C` : 'no status from the board';
+  $('tile_guard').className = 'tile' + (g && (g.state === 'TRIPPED' || g.state === 'ramping down') ? ' bad' : g && g.state === 'off' ? ' warn' : '');
+  $('t_hz').textContent = fmt(D.poll_hz, 0);
+  $('t_hz_s').textContent = `${D.stats.reads_failed} failed of ${D.stats.reads_ok + D.stats.reads_failed}`;
+  $('t_up').textContent = dur(D.uptime_s);
+  $('t_up_s').textContent = `tuning ${D.tuning} · fw ${D.firmware || '–'}`;
+  const st = D.stats;
+  $('p_peaks').innerHTML = [
+    ['peak motor current', `${fmt(st.peak_cur, 2)} A`], ['peak temperature', st.peak_temp == null ? 'n/a' : `${fmt(st.peak_temp, 1)} °C`],
+    ['peak speed', `${fmt(st.peak_speed, 0)} °/s`], ['output travelled', `${fmt(st.travel_turns, 2)} turns`],
+    ['reads ok / failed', `${st.reads_ok} / ${st.reads_failed}`], ['running for', dur(D.uptime_s)],
+  ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+}
+
+function drawDrive() {
+  if (!S) return;
+  const nice = {max_current: ['current limit', 'A'], max_velocity: ['speed limit (motor)', 'rad/s'], kp_angle: ['position gain', ''],
+    kd_angle: ['position damping', ''], kp_velocity: ['velocity P', ''], ki_velocity: ['velocity I', ''],
+    position_filter_amount: ['target filter', ''], output_ramp: ['output ramp', 'rad/s²'],
+    adaptive_vpid_p_min: ['adaptive P min', ''], adaptive_vpid_p_max: ['adaptive P max', ''],
+    adaptive_vpid_i_min: ['adaptive I min', ''], adaptive_vpid_i_max: ['adaptive I max', ''],
+    thermal_guard: ['thermal guard', ''], thermal_guard_limit_c: ['guard trip', '°C']};
+  $('p_drive').innerHTML = Object.entries(S).map(([k, v]) => {
+    const [label, unit] = nice[k] || [k, ''];
+    const val = v == null ? 'n/a' : typeof v === 'boolean' ? (v ? 'on' : 'off') : (Math.abs(v) >= 100 ? fmt(v, 0) : fmt(v, 3).replace(/\.?0+$/, ''));
+    return `<tr><td>${label}</td><td>${val}${unit && v != null ? ' ' + unit : ''}</td></tr>`;
+  }).join('');
+}
+
+function drawTests(t) {
+  const active = t.state === 'running' || t.state === 'paused';
+  if (t.state === 'idle') { $('p_test').innerHTML = '<span class="sub">no run yet. Start one from <a href="/" target="_blank">controls</a>.</span>'; return; }
+  let h = `<div>${active ? `${t.i}/${t.n} ${t.test}` : 'last run'} <span class="sub">(${t.state}${t.reason ? ': ' + t.reason : ''})</span></div>`;
+  if (active) h += `<div class="bar"><i style="width:${100 * t.total_elapsed_s / Math.max(1, t.total_budget_s)}%"></i></div>
+     <div class="sub">${dur(t.total_budget_s - t.total_elapsed_s)} left</div>`;
+  if (t.results && t.results.length) h += '<table>' + t.results.map(r => `<tr><td>${r.name}</td><td>${r.status}</td></tr>`).join('') + '</table>';
+  if (t.report_url) h += `<p style="margin:8px 0 0"><a href="${t.report_url}" target="_blank">open the report</a></p>`;
+  $('p_test').innerHTML = h;
+}
+
+function alerts(s) {
+  const a = $('alert'); let txt = '', cls = '';
+  const g = D && D.guard;
+  if (g && (g.state === 'TRIPPED' || g.state === 'ramping down')) { txt = `Thermal guard ${g.state}: the drive is cutting its current.`; cls = 'bad'; }
+  else if (s.temp != null && s.temp >= limits.test_temp_c) { txt = `Temperature ${fmt(s.temp, 1)} °C is at or over the ${limits.test_temp_c} °C test limit.`; cls = 'bad'; }
+  else if (D && D.max_current && Math.abs(s.cur) > 0.95 * D.max_current) { txt = `Motor current is at the ${D.max_current} A limit.`; cls = 'bad'; }
+  else if (s.temp != null && s.temp >= limits.test_temp_c - 5) { txt = `Temperature ${fmt(s.temp, 1)} °C is close to the ${limits.test_temp_c} °C test limit.`; cls = 'warn'; }
+  a.style.display = txt ? 'block' : 'none'; a.textContent = txt; a.className = cls === 'warn' ? 'warn' : '';
+}
+
+// --- charts ----------------------------------------------------------------------------------
+function chart(id, series, opts = {}) {
+  const cv = $(id), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const win = +$('win').value, now = H.length ? H[H.length - 1][0] : Date.now() / 1000, t0 = now - win;
+  const rows = H.filter(r => r[0] >= t0);
+  const L = 44, R = 6, T = 6, B = 18, pw = w - L - R, ph = h - T - B;
+  let lo = Infinity, hi = -Infinity;
+  for (const s of series) for (const r of rows) { const v = r[s.i]; if (v != null && !isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+  for (const v of (opts.lines || []).map(l => l.v)) if (v != null && opts.includeLines) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (!isFinite(lo)) {
+    g.font = '13px -apple-system,system-ui,sans-serif'; g.fillStyle = css('--mute');
+    g.fillText(opts.empty || 'no data in this window', L + 8, T + ph / 2);
+    return rows;
+  }
+  if (opts.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  const pad = (hi - lo) * 0.1 || Math.max(Math.abs(hi) * 0.1, opts.minSpan || 1);
+  lo -= pad; hi += pad;
+  const X = t => L + (t - t0) / win * pw, Y = v => T + (1 - (v - lo) / (hi - lo)) * ph;
+  g.font = '11px -apple-system,system-ui,sans-serif'; g.fillStyle = css('--mute'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v); g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke();
+    g.fillText(Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(Math.abs(hi - lo) < 2 ? 2 : 1), 2, y + 4); }
+  g.fillText(`-${win >= 120 ? win / 60 + ' min' : win + ' s'}`, L, h - 4); g.fillText('now', w - R - 22, h - 4);
+  for (const l of (opts.lines || [])) if (l.v != null && l.v >= lo && l.v <= hi) {
+    g.strokeStyle = css('--bad'); g.globalAlpha = 0.5; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(L, Y(l.v)); g.lineTo(w - R, Y(l.v)); g.stroke();
+    g.setLineDash([]); g.globalAlpha = 1; }
+  for (const s of series) {
+    g.strokeStyle = css(s.c); g.lineWidth = s.w || 1.5; g.beginPath(); let pen = false, prev = null;
+    for (const r of rows) { const v = r[s.i]; if (v == null || isNaN(v)) { pen = false; continue; }
+      if (prev && r[0] - prev > 3) pen = false;
+      const x = X(r[0]), y = Y(v); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; prev = r[0]; }
+    g.stroke();
+  }
+  return rows;
+}
+function range(rows, i, d, unit) {
+  const v = rows.map(r => r[i]).filter(x => x != null && !isNaN(x));
+  return v.length ? `min ${fmt(Math.min(...v), d)} · max ${fmt(Math.max(...v), d)} ${unit}` : '';
+}
+function drawCharts() {
+  const lim = D ? D.max_current : null;
+  let rows = chart('c_pos', [{i: 2, c: '--mute', w: 1}, {i: 1, c: '--c1'}], {minSpan: 1});
+  $('r_pos').textContent = range(rows, 1, 1, '°');
+  rows = chart('c_vel', [{i: 3, c: '--c3'}], {zero: true, minSpan: 5});
+  $('r_vel').textContent = range(rows, 3, 0, '°/s');
+  rows = chart('c_cur', [{i: 4, c: '--c2'}], {zero: true, minSpan: 0.2, lines: lim ? [{v: lim}, {v: -lim}] : []});
+  $('r_cur').textContent = range(rows, 4, 2, 'A');
+  rows = chart('c_temp', [{i: 5, c: '--c4'}], {minSpan: 2, lines: [{v: limits.test_temp_c}],
+    empty: 'no temperature from the drive (needs firmware 2.06+)'});
+  $('r_temp').textContent = range(rows, 5, 1, '°C');
+}
+setInterval(() => {
+  drawCharts();
+  if (lastState && Date.now() - lastState > 3000 && $('link').className.includes('ok')) setLink(false, 'no data from the motor' + stale());
+}, 500);
+$('win').onchange = drawCharts;
+$('connect').onclick = () => { $('connect').disabled = true; $('conntxt').textContent = 'Connecting to the motor…'; ws && ws.send(JSON.stringify({connect: true})); };
+window.addEventListener('resize', drawCharts);
+connect();
+</script></main></body></html>

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Makiina motor app</title>
+<meta name="description" content="A small web app for bench-testing a MAKIINA actuator: slider, repeat runs, stress tests, live dashboard and recordings.">
+<style>
+  :root { --bg:#fff; --fg:#111; --mute:#666; --line:#ddd; --card:#fafafa; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#eee; --mute:#999; --line:#333; --card:#171717; } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:16px/1.55 -apple-system,system-ui,sans-serif; margin:0; padding:48px 16px 64px; }
+  main { max-width:760px; margin:0 auto; }
+  h1 { font-size:26px; font-weight:600; margin:0 0 8px; }
+  h2 { font-size:18px; font-weight:600; margin:40px 0 8px; }
+  p { margin:0 0 14px; }
+  .sub { color:var(--mute); }
+  a { color:inherit; }
+  .go { display:inline-block; border:1px solid var(--fg); border-radius:6px; padding:8px 16px; text-decoration:none; margin:8px 0 0; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:12px 14px; overflow-x:auto; font:14px/1.5 ui-monospace,Menlo,monospace; margin:0 0 14px; }
+  code { font:14px ui-monospace,Menlo,monospace; }
+  ol, ul { padding-left:22px; margin:0 0 14px; }
+  li { margin:4px 0; }
+  figure { margin:20px 0 0; }
+  figure img { width:100%; height:auto; display:block; border:1px solid var(--line); border-radius:8px; }
+  figure.narrow img { max-width:420px; }
+  figcaption { color:var(--mute); font-size:14px; margin-top:6px; }
+  .note { border:1px solid var(--line); border-radius:6px; padding:10px 14px; background:var(--card); }
+</style></head><body><main>
+
+<h1>Makiina motor app</h1>
+<p class="sub">Bench-test one MAKIINA actuator from a web page: move it, cycle it, stress it, and see exactly what it did.</p>
+<p><a class="go" href="https://github.com/Forrest404/makiina-motor-app">Get it on GitHub</a></p>
+
+<p class="note" style="margin-top:28px">This page only describes the app. The app itself runs on your own computer, next to the motor: it needs Python and a USB CAN adapter, which a website cannot provide.</p>
+
+<h2>What it does</h2>
+<ul>
+  <li><b>Slider:</b> move the output shaft smoothly to any angle, hold it, release it, or call the current position 0°.</li>
+  <li><b>Repeat:</b> set two positions and a count, and it goes back and forth that many times, with Pause and Stop.</li>
+  <li><b>Stress tests:</b> friction, step response, speed and acceleration ramps, heat soak and more, with a report at the end.</li>
+  <li><b>Dashboard:</b> live position, current, speed and temperature. It keeps its data when the motor disconnects.</li>
+  <li><b>Recordings:</b> every run is saved to a file and as graphs, so after a failure you can see what led up to it.</li>
+</ul>
+
+<figure class="narrow"><img src="controls.png" alt="The controls page: a slider for the output shaft, live readings, and a repeat run in progress" width="640" height="1240">
+  <figcaption>Controls, with a repeat run in progress (simulated motor).</figcaption></figure>
+<figure><img src="dashboard.png" alt="The dashboard: tiles for position, current, speed and temperature above four charts" width="1280" height="1150">
+  <figcaption>Dashboard.</figcaption></figure>
+<figure><img src="recordings.png" alt="The recordings page: a list of events beside charts of position, current, speed and temperature" width="1280" height="1040">
+  <figcaption>Recordings: click an event to see the minute before it.</figcaption></figure>
+
+<h2>What you need</h2>
+<ul>
+  <li>A MAKIINA actuator and its 24 V supply.</li>
+  <li>A candleLight (gs_usb) USB CAN adapter, for example a CANable 2.0.</li>
+  <li>The MAKIINA kit from <a href="https://cloud.makiina.com/downloads">cloud.makiina.com/downloads</a>, set up once with its own setup script.</li>
+</ul>
+
+<h2>Start</h2>
+<pre>git clone https://github.com/Forrest404/makiina-motor-app.git
+cd makiina-motor-app
+cp local.env.example local.env     # then set MAKIINA_KIT to your kit folder
+./start.sh                         # open http://127.0.0.1:8730</pre>
+<p>No hardware yet? <code>./start.sh --sim</code> runs everything on a simulated motor. Notes for macOS and Windows are in the <a href="https://github.com/Forrest404/makiina-motor-app#set-up">README</a>.</p>
+
+<h2>Before you run a real motor</h2>
+<ul>
+  <li>The motor moves by itself during repeat runs and stress tests. Keep clear of the output and keep the supply's switch in reach.</li>
+  <li>The current limit is 8 A by default, the maker's limit for the M actuator and already too strong to stop by hand. Start with <code>./start.sh --max-current 2</code>; use 5 for the S actuator.</li>
+  <li>If the drive's thermal guard trips (85 °C), it cuts its current and the arm drops its load.</li>
+</ul>
+
+<p class="sub" style="margin-top:40px">Works with MAKIINA hardware; not made or endorsed by MAKIINA.</p>
+</main></body></html>

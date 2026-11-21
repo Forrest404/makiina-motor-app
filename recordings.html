@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motor recordings</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --mute:#6b6b6b; --line:#e3e3e3; --card:#fafafa; --sel:#eef3fb;
+          --c1:#2f6fd6; --c2:#c0392b; --c3:#2e8b57; --c4:#d68a00; --bad:#c00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#eee; --mute:#9a9a9a; --line:#2c2c2c; --card:#171717; --sel:#1d2633;
+          --c1:#6fa2ff; --c2:#ff7a6b; --c3:#5cc98d; --c4:#f0b443; --bad:#ff6b6b; } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.45 -apple-system,system-ui,sans-serif; margin:0; padding:24px 16px 48px; }
+  main { max-width:1180px; margin:0 auto; }
+  header { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 16px; margin-bottom:16px; }
+  h1 { font-size:19px; font-weight:600; margin:0; }
+  h2 { font-size:13px; font-weight:600; color:var(--mute); margin:0 0 8px; }
+  .sub { color:var(--mute); font-size:13px; }
+  select, button { font:inherit; font-size:13px; background:none; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:2px 8px; }
+  button { cursor:pointer; } button:hover { border-color:var(--fg); }
+  button:disabled { opacity:.4; cursor:default; border-color:var(--line); }
+  a { color:inherit; }
+  .cols { display:grid; grid-template-columns:330px minmax(0,1fr); gap:10px; align-items:start; }
+  .panel, .chart { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; min-width:0; }
+  .chart { padding-bottom:6px; margin-bottom:10px; }
+  .chart .head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .chart .head span { font-size:12px; color:var(--mute); font-variant-numeric:tabular-nums; }
+  canvas { width:100%; height:150px; display:block; cursor:crosshair; }
+  .key { font-size:12px; color:var(--mute); }
+  .key i { display:inline-block; width:10px; height:2px; vertical-align:3px; margin:0 4px 0 10px; }
+  #events { max-height:720px; overflow:auto; margin:0 -12px -10px; }
+  .ev { display:grid; grid-template-columns:64px 1fr; gap:8px; padding:4px 12px; font-size:13px; border-top:1px solid var(--line); cursor:pointer; }
+  .ev:hover, .ev.on { background:var(--sel); }
+  .ev time { color:var(--mute); font-variant-numeric:tabular-nums; }
+  .ev.bad span { color:var(--bad); }
+  #view { font-variant-numeric:tabular-nums; }
+  @media (max-width:900px) { .cols { grid-template-columns:1fr; } #events { max-height:260px; } }
+</style></head><body><main>
+
+<header>
+  <h1>Motor recordings</h1>
+  <select id="file"></select>
+  <span class="sub">show <select id="before"><option value="10">10 s</option><option value="60" selected>1 min</option><option value="300">5 min</option></select> before an event</span>
+  <button id="whole">Whole recording</button>
+  <button id="lastbad">Last problem</button>
+  <button id="refresh">Refresh</button>
+  <span class="sub" style="margin-left:auto"><a id="csv" href="#">download the CSV</a> · <a href="/" target="_blank">controls</a> · <a href="/dashboard" target="_blank">dashboard</a></span>
+</header>
+<p class="sub" id="view" style="margin:-6px 0 14px">loading…</p>
+
+<div class="cols">
+  <div class="panel"><h2 id="evh">Events</h2><div id="events"></div>
+    <div id="graphs" class="sub" style="margin-top:18px"></div></div>
+  <div>
+    <div class="chart"><div class="head"><h2>Position</h2><span id="r_pos"></span></div><canvas id="c_pos"></canvas>
+      <div class="key"><i style="background:var(--c1)"></i>shaft (°)<i style="background:var(--mute)"></i>setpoint</div></div>
+    <div class="chart"><div class="head"><h2>Motor current</h2><span id="r_cur"></span></div><canvas id="c_cur"></canvas>
+      <div class="key"><i style="background:var(--c2)"></i>current (A)</div></div>
+    <div class="chart"><div class="head"><h2>Speed</h2><span id="r_vel"></span></div><canvas id="c_vel"></canvas>
+      <div class="key"><i style="background:var(--c3)"></i>output speed (°/s)</div></div>
+    <div class="chart"><div class="head"><h2>Temperature</h2><span id="r_temp"></span></div><canvas id="c_temp"></canvas>
+      <div class="key"><i style="background:var(--c4)"></i>drive board (°C)</div></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = (x, d = 1) => (x == null || isNaN(x)) ? '–' : Number(x).toFixed(d);
+const clock = (t, ms) => { const d = new Date(t * 1000), p = n => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` + (ms ? '.' + String(d.getMilliseconds()).padStart(3, '0') : ''); };
+const dur = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? h + 'h ' : '') + (m || h ? m + 'm ' : '') + x + 's'; };
+const CHARTS = [
+  {id: 'c_pos', out: 'r_pos', series: [{i: 2, c: '--mute', w: 1}, {i: 1, c: '--c1'}], d: 1, unit: '°', minSpan: 1},
+  {id: 'c_cur', out: 'r_cur', series: [{i: 4, c: '--c2'}], d: 2, unit: 'A', minSpan: 0.2, zero: true},
+  {id: 'c_vel', out: 'r_vel', series: [{i: 3, c: '--c3'}], d: 1, unit: '°/s', minSpan: 5, zero: true},
+  {id: 'c_temp', out: 'r_temp', series: [{i: 5, c: '--c4'}], d: 1, unit: '°C', minSpan: 2},
+];
+let files = [], current = '', file = '', R = null, EV = [], win = null, picked = null, hover = null;   // win = [t0, t1] or null for everything
+
+async function loadList() {
+  const j = await (await fetch('/rec/list')).json();
+  files = j.files; current = j.current;
+  $('file').innerHTML = files.map(f => `<option value="${f.name}">${f.name.replace('.csv', '').replace('_', ' ')}${f.name === current ? ' (recording now)' : ''} · ${(f.size / 1e6).toFixed(1)} MB</option>`).join('');
+  if (!file || !files.some(f => f.name === file)) file = files.some(f => f.name === current) ? current : (files[0] || {}).name || '';
+  $('file').value = file;
+}
+async function load() {
+  if (!file) { $('view').textContent = 'no recordings yet'; return; }
+  $('csv').href = `/logs/recordings/${file}`;
+  const gs = (files.find(f => f.name === file) || {}).graphs || [];
+  $('graphs').innerHTML = gs.length ? 'Saved graphs: ' + gs.map(g => `<a href="/logs/recordings/${g}" target="_blank">${
+    g.includes('_problem_') ? 'problem ' + g.split('_problem_')[1].replace('.png', '').replace(/-/g, ':') : 'whole recording'}</a>`).join(' · ') : '';
+  const q = win ? `&t0=${win[0]}&t1=${win[1]}` : '';
+  R = await (await fetch(`/rec/data?file=${encodeURIComponent(file)}${q}`)).json();
+  EV = R.events;
+  const bad = EV.filter(e => e[2]).length;
+  $('evh').textContent = `Events (${EV.length}${bad ? `, ${bad} problem${bad > 1 ? 's' : ''}` : ''})`;
+  $('lastbad').disabled = !bad;
+  $('events').innerHTML = EV.map((e, k) => `<div class="ev${e[2] ? ' bad' : ''}${picked === k ? ' on' : ''}" data-k="${k}"><time>${clock(e[0])}</time><span>${e[1].replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span></div>`).join('')
+    || '<div class="ev"><time></time><span class="sub">nothing yet</span></div>';
+  document.querySelectorAll('.ev[data-k]').forEach(el => el.onclick = () => pick(+el.dataset.k));
+  const on = document.querySelector('.ev.on'); if (on) on.scrollIntoView({block: 'nearest'});
+  draw();
+}
+function span() { return win || (R && R.first != null ? [R.first, Math.max(R.last, R.first + 1)] : [0, 1]); }
+function pick(k) { picked = k; const t = EV[k][0], b = +$('before').value; win = [t - b, t + Math.max(10, b / 6)]; load(); }
+
+function chart(c, rows, t0, t1) {
+  const cv = $(c.id), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const L = 44, Rm = 6, T = 6, B = 18, pw = w - L - Rm, ph = h - T - B;
+  c.geom = {L, pw, t0, t1};
+  let lo = Infinity, hi = -Infinity;
+  for (const s of c.series) for (const r of rows) { const v = r[s.i]; if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+  g.font = '11px -apple-system,system-ui,sans-serif';
+  if (!isFinite(lo)) { g.font = '13px -apple-system,system-ui,sans-serif'; g.fillStyle = css('--mute'); g.fillText('no data in this stretch', L + 8, T + ph / 2); return; }
+  if (c.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  const pad = (hi - lo) * 0.1 || Math.max(Math.abs(hi) * 0.1, c.minSpan);
+  lo -= pad; hi += pad;
+  const X = t => L + (t - t0) / (t1 - t0) * pw, Y = v => T + (1 - (v - lo) / (hi - lo)) * ph;
+  g.fillStyle = css('--mute'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v); g.beginPath(); g.moveTo(L, y); g.lineTo(w - Rm, y); g.stroke();
+    g.fillText(Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(Math.abs(hi - lo) < 2 ? 2 : 1), 2, y + 4); }
+  g.fillText(clock(t0), L, h - 4); const end = clock(t1); g.fillText(end, w - Rm - g.measureText(end).width, h - 4);
+  EV.forEach((e, k) => { if (e[0] < t0 || e[0] > t1 || (!e[2] && k !== picked)) return;      // problems, and the picked event
+    g.strokeStyle = e[2] ? css('--bad') : css('--fg'); g.globalAlpha = k === picked ? 0.9 : 0.45; g.setLineDash(k === picked ? [] : [4, 4]);
+    g.beginPath(); g.moveTo(X(e[0]), T); g.lineTo(X(e[0]), T + ph); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; });
+  const gapMax = Math.max(3, (t1 - t0) / 150);
+  for (const s of c.series) {
+    g.strokeStyle = css(s.c); g.lineWidth = s.w || 1.5; g.beginPath(); let pen = false, prev = null;
+    for (const r of rows) { const v = r[s.i]; if (v == null) { pen = false; continue; }
+      if (prev != null && r[0] - prev > gapMax) pen = false;
+      const x = X(r[0]), y = Y(v); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; prev = r[0]; }
+    g.stroke();
+  }
+  if (hover != null && hover >= t0 && hover <= t1) { g.strokeStyle = css('--mute'); g.beginPath(); g.moveTo(X(hover), T); g.lineTo(X(hover), T + ph); g.stroke(); }
+}
+function nearest(rows, t) { let lo = 0, hi = rows.length - 1; if (hi < 0) return null;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; rows[m][0] < t ? lo = m : hi = m; }
+  return Math.abs(rows[lo][0] - t) <= Math.abs(rows[hi][0] - t) ? rows[lo] : rows[hi]; }
+function draw() {
+  if (!R) return;
+  const [t0, t1] = span(), rows = R.rows;
+  const at = hover != null ? nearest(rows, hover) : null;
+  for (const c of CHARTS) {
+    chart(c, rows, t0, t1);
+    const i = c.series[c.series.length - 1].i, v = rows.map(r => r[i]).filter(x => x != null);
+    $(c.out).textContent = at ? `${clock(at[0], true)}   ${fmt(at[i], c.d)} ${c.unit}` + (c.id === 'c_pos' ? `   setpoint ${fmt(at[2], c.d)} °` : '')
+      : v.length ? `min ${fmt(Math.min(...v), c.d)} · max ${fmt(Math.max(...v), c.d)} ${c.unit}` : '';
+  }
+  const what = win ? (picked != null && EV[picked] ? `around “${EV[picked][1]}” at ${clock(EV[picked][0])}` : 'part of the recording') : 'the whole recording';
+  $('view').textContent = R.first == null ? 'this recording is empty' : `Showing ${what}: ${clock(t0)} to ${clock(t1)} (${dur(t1 - t0)}). Recording runs ${clock(R.first)} to ${clock(R.last)} (${dur(R.last - R.first)}). Click an event to see what led up to it.`;
+}
+for (const c of CHARTS) {
+  $(c.id).onmousemove = e => { const gm = c.geom; if (!gm) return; const x = e.offsetX; hover = gm.t0 + (x - gm.L) / gm.pw * (gm.t1 - gm.t0); draw(); };
+  $(c.id).onmouseleave = () => { hover = null; draw(); };
+}
+$('file').onchange = () => { file = $('file').value; win = null; picked = null; load(); };
+$('whole').onclick = () => { win = null; picked = null; load(); };
+$('before').onchange = () => { if (picked != null) pick(picked); };
+$('lastbad').onclick = () => { for (let k = EV.length - 1; k >= 0; k--) if (EV[k][2]) { pick(k); return; } };
+$('refresh').onclick = async () => { await loadList(); load(); };
+window.addEventListener('resize', draw);
+loadList().then(load).then(() => {        // /recordings#problem opens at the last problem (or the last event)
+  if (location.hash !== '#problem' || !EV.length) return;
+  let k = EV.length - 1; for (let j = k; j >= 0; j--) if (EV[j][2]) { k = j; break; }
+  pick(k);
+});
+</script></main></body></html>
