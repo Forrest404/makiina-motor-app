@@ -80,6 +80,7 @@ Settings for one computer go in `local.env` (see `local.env.example`); flags aft
 | Flag | Default | Meaning |
 |---|---|---|
 | `--board 0x...` | discover | the board's CAN id |
+| `--bitrate` | 1000000 | CAN bit rate: 1000000 or 500000, the same as the board's |
 | `--max-current` | 8 | current limit, A |
 | `--max-speed-deg` | 90 | speed limit at the output, °/s |
 | `--ratio` | 38 | gearbox ratio: 38 for the M actuator, 39 for the S actuator and older M actuators |

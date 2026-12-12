@@ -898,12 +898,12 @@ class Link:
                 interface, channel, board = "virtual", "slider-sim", a.board or 0x586
             if board is None:
                 self.status = "listening for the discovery button (15 s)…"
-                found = ma.discover(interface=interface, channel=channel, timeout_s=15.0, max_count=1)
+                found = ma.discover(interface=interface, channel=channel, bitrate=a.bitrate, timeout_s=15.0, max_count=1)
                 if not found:
                     self.status = "no board heard: check the motor power and CAN wiring, or start with --board 0x…"
                     return False
                 board = a.board = found[0]
-            act = ma.Actuator(board, interface=interface, channel=channel)
+            act = ma.Actuator(board, interface=interface, channel=channel, bitrate=a.bitrate)
             try:
                 motor = Motor(act, math.radians(a.span_deg), a.max_current, math.radians(a.max_speed_deg), a.ratio,
                               a.smooth, quiet=not a.stock, history=self.history, stats=self.stats)
@@ -1163,6 +1163,8 @@ def main() -> None:
     ap.add_argument("--board", type=lambda s: int(s, 0), help="board CAN id, e.g. 0x586 (omit to discover)")
     ap.add_argument("--interface", default="candle")
     ap.add_argument("--channel", default=None)
+    ap.add_argument("--bitrate", type=int, choices=(1_000_000, 500_000), default=1_000_000,
+                    help="CAN bit rate, bit/s (default 1000000: the Makiina boards' rate)")
     ap.add_argument("--ratio", type=float, default=38.0, help="gearbox ratio, 38 = 38:1 (default 38: the kit's medium actuator; older mediums are 39)")
     ap.add_argument("--span-deg", type=float, default=360.0,
                     help="slider reach each side of the start, degrees at the OUTPUT shaft (default 360 = one turn)")

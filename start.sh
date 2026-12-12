@@ -12,6 +12,7 @@ if [ ! -x "$KIT/.venv/bin/python" ]; then
 fi
 chflags -R nohidden "$KIT/.venv" 2>/dev/null   # macOS can hide the kit's install file; Python then cannot find it
 set -- --interface "${MAKIINA_INTERFACE:-candle}" \
+  ${MAKIINA_BITRATE:+--bitrate "$MAKIINA_BITRATE"} \
   ${MAKIINA_BOARD:+--board "$MAKIINA_BOARD"} \
   ${MAKIINA_MAX_CURRENT:+--max-current "$MAKIINA_MAX_CURRENT"} \
   ${MAKIINA_RATIO:+--ratio "$MAKIINA_RATIO"} \
